@@ -42,6 +42,13 @@ nav a.on{background:var(--panel2);color:var(--ink)}
 .midichip.live{color:var(--ink)}.midichip.live::before{background:var(--ok)}
 body[data-view=lesson] header.top{display:none}
 
+.micwrap{display:inline-flex;gap:6px;align-items:center;flex:none}
+.micbtn{gap:8px}
+.miclvl{display:none;width:30px;height:8px;border-radius:4px;background:#3a3644;overflow:hidden;flex:none}
+.miclvl b{display:block;height:100%;width:0;background:var(--ok);transition:width .08s}
+.micbtn.on .miclvl{display:block}
+.micbtn.on{background:#1e3a2a;border-color:var(--ok);color:var(--ink)}
+.micsens{font-size:15px}
 /* views */
 .view{flex:1;min-height:0;display:flex;flex-direction:column;position:relative}
 
@@ -250,7 +257,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--ink);height:26px;backgr
   <nav aria-label="Sections"><a href="#learn" data-v="learn">Learn</a><a href="#songs" data-v="songs">Songs</a><a href="#studio" data-v="studio">Studio</a></nav>
   <span class="grow"></span>
   <button class="midichip" title="Connect a USB MIDI keyboard"><span>Connect keyboard</span></button>
-  <button id="micbtn" hidden title="Listen with the microphone">Mic</button>
+  <span class="micwrap" hidden><button class="micbtn" title="Hear your piano through the microphone, no cable needed"><i class="miclvl"><b></b></i><span>Use mic</span></button><select class="micsens" aria-label="Microphone sensitivity" hidden><option value="high">Quiet room</option><option value="medium">Normal room</option><option value="low">Noisy room</option></select></span>
   <select id="labels" aria-label="Note names"><option value="abc">C D E</option><option value="do">Do Re Mi</option><option value="none">No labels</option></select>
   <button id="helpbtn" aria-label="Help">?</button>
 </header>
@@ -262,6 +269,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--ink);height:26px;backgr
       <h2 id="nexttitle">Find C</h2>
       <div class="acts"><button class="primary" id="continue">Start lesson 1</button><a class="small" href="#studio">Or open the studio</a></div>
       <div id="stats"></div>
+      <div class="small" id="micnote" hidden>No USB cable? Press <b>Use mic</b> at the top and play near your phone.</div>
       <div class="small" id="syncnote">Progress is saved in this browser.</div>
     </div>
     <div class="pathwrap">
@@ -280,6 +288,7 @@ input[type=range]{width:100%;margin:0;accent-color:var(--ink);height:26px;backgr
     <span class="grow"></span>
     <button id="llisten" hidden>Listen</button>
     <button id="lhint" hidden>Hint</button>
+    <span class="micwrap" hidden><button class="micbtn" title="Hear your piano through the microphone, no cable needed"><i class="miclvl"><b></b></i><span>Use mic</span></button><select class="micsens" aria-label="Microphone sensitivity" hidden><option value="high">Quiet room</option><option value="medium">Normal room</option><option value="low">Noisy room</option></select></span>
     <button class="midichip" title="Connect a USB MIDI keyboard"><span>Connect keyboard</span></button>
   </div>
   <div class="lbody" id="lbody">
@@ -375,7 +384,14 @@ input[type=range]{width:100%;margin:0;accent-color:var(--ink);height:26px;backgr
     <li>Open this page in Chrome, press <b>Connect keyboard</b> and allow access to MIDI devices.</li>
     <li>Press a key. The dot turns green and the key lights up here.</li>
   </ol>
-  <p>No cable? Tap the keys on screen, or use <b>Mic</b> where it shows up. The mic hears one note at a time, so chord exercises work best over USB or with taps.</p>
+  <h3>No cable? Use the microphone</h3>
+  <ol>
+    <li>Press <b>Use mic</b> and allow the microphone. Stay quiet for a second while it measures the room.</li>
+    <li>Put the phone close to the keyboard's speakers, with the keyboard volume at about half.</li>
+    <li>Play <b>one note at a time</b>, clearly. The green bar shows what the mic hears, and the button shows the note.</li>
+    <li>If it misses soft notes, choose <b>Quiet room</b>. If it hears notes you didn't play, choose <b>Noisy room</b>.</li>
+  </ol>
+  <p>The mic can't hear chords as well as a cable can. In chord lessons, play the chord notes one after another and they count together. The app's own sound is muted while the mic listens, so it only hears you. For recording in the studio over the chords, wear headphones. Any octave counts with the mic.</p>
   <h3>Songs and the studio</h3>
   <p><b>Songs</b> is the play-along with falling notes: blue for the right hand, orange for the left. <b>Wait for me</b> stops the notes until you press the right keys.</p>
   <p>In the <b>Studio</b>, pick a key and tap the bars to choose chords. Press <b>Record</b> to play a melody over them after a one-bar count-in, or use <b>Type notes</b> to enter it one note at a time. Save your songs, practise them in Songs, or export them.</p>

@@ -107,9 +107,30 @@ midiUi.set = (state, name) => {
 };
 document.querySelectorAll('.midichip').forEach(c => c.onclick = () => { audio(); connectMidi(false); });
 midiUi.set('off');
-micUi.set = (on, gone) => { const b = $('micbtn'); b.classList.toggle('on', on); b.textContent = on ? 'Mic on' : 'Mic'; if (gone) b.hidden = true; };
-if (navigator.mediaDevices?.getUserMedia) $('micbtn').hidden = false;
-$('micbtn').onclick = toggleMic;
+micUi.set = (on, gone) => {
+  document.querySelectorAll('.micbtn').forEach(b => { b.classList.toggle('on', !!on); b.lastChild.textContent = on ? (mic?.calib ? 'Measuring…' : 'Listening') : 'Use mic'; });
+  document.querySelectorAll('.micsens').forEach(x => x.hidden = !on);
+  if (gone) document.querySelectorAll('.micwrap').forEach(w => w.hidden = true);
+  if (view === 'lesson' && L && on && !mic?.calib) rerenderHint();
+};
+if (navigator.mediaDevices?.getUserMedia) { document.querySelectorAll('.micwrap').forEach(w => w.hidden = false); $('micnote').hidden = false; }
+document.querySelectorAll('.micbtn').forEach(b => b.onclick = toggleMic);
+document.querySelectorAll('.micsens').forEach(x => { x.value = S.micSens; x.onchange = e => { S.micSens = e.target.value; saveSettings(); document.querySelectorAll('.micsens').forEach(y => y.value = S.micSens); }; });
+// live meter: how loud the mic hears you, and the note it heard
+let meterAt = 0;
+frameHooks.add(now => {
+  if (!mic || now - meterAt < 80) return;
+  meterAt = now;
+  const pct = Math.min(100, mic.level / micGate() * 50);
+  document.querySelectorAll('.miclvl b').forEach(b => { b.style.width = pct + '%'; b.style.background = pct >= 50 ? 'var(--ok)' : '#8b8496'; });
+  const t = mic.calib ? 'Measuring…' : mic.heard != null ? 'Hearing ' + nameOf(mic.heard) : 'Listening';
+  document.querySelectorAll('.micbtn').forEach(b => { if (b.lastChild.textContent !== t) b.lastChild.textContent = t; });
+});
+function rerenderHint() {
+  const ex = L?.lesson?.ex[L.step];
+  if (ex && ex.t === 'chords') toast('With the mic, play the chord notes one after another. They count together.', 6000);
+  if (ex && ex.t === 'rhythm') toast('With the mic, play a key below the top octave so it isn\'t mixed up with the clicks.', 6000);
+}
 $('labels').value = S.labels;
 $('labels').onchange = e => { S.labels = e.target.value; saveSettings(); keyboards.forEach(k => k.relabel()); if (view === 'lesson' && L && L.step < 0) rerenderStep(); if (view === 'studio') studioRender(); };
 $('helpbtn').onclick = () => $('help').classList.add('open');
@@ -420,7 +441,7 @@ function seqCore(ui, steps, opts) {
   mark();
   return {
     get i() { return i; },
-    on(p) {
+    on(p, src) {
       if (lk.busy || i >= steps.length) return;
       const s = steps[i], need = new Set(s.ps.map(pc));
       if (!need.has(pc(p))) {
@@ -429,7 +450,11 @@ function seqCore(ui, steps, opts) {
         return;
       }
       lkb.flash(p, 'ok');
-      if (s.ps.length > 1) {
+      if (s.ps.length > 1 && src === 'mic') {
+        // the mic hears one note at a time: count the step once each note name was heard
+        const cp = new Set([...chordCandidates()].map(pc));
+        if (![...need].every(q => cp.has(q))) return;
+      } else if (s.ps.length > 1) {
         // every note of the step needs its own key down (octaves count as two notes)
         const cand = [...chordCandidates()], used = new Set();
         const all = s.ps.every(q => {
@@ -461,7 +486,7 @@ function exSeq(ex, ui) {
   ui.listen(true);
   const core = seqCore(ui, steps, { onDone: (m, h) => ui.finish({ mistakes: m, total: steps.length, hints: h }) });
   return {
-    on: p => core.on(p),
+    on: (p, src) => core.on(p, src),
     listen() { playNotesSeq(steps.slice(core.i).map(s => ({ p: s.ps, d: 1 })), 96); },
   };
 }
@@ -504,7 +529,7 @@ function exEcho(ex, ui) {
   }
   round();
   return {
-    on(p, src) { if (src === 'mic' && Transport.running) return; core.on(p); },
+    on(p, src) { if (src === 'mic' && Transport.running) return; core.on(p, src); },
     listen: play,
     hint() { core.hint(); },
   };
@@ -516,7 +541,7 @@ function exChords(ex, ui) {
   const vs = steps.map(c => voice(c, 59));
   setKbMode('kb');
   lkb.range(...rangeFor(vs.flat().concat([48]), 24));
-  ui.prompt(ex.hint ? 'Play each chord, all notes together.' : 'Play each chord from memory. Use Hint if you get stuck.');
+  ui.prompt((ex.hint ? 'Play each chord, all notes together.' : 'Play each chord from memory. Use Hint if you get stuck.') + (mic ? ' With the mic, play the notes one after another.' : ''));
   ui.hint(true); ui.listen(true);
   let i = 0, mistakes = 0, hints = 0, lastWrong = 0;
   const lk = lock();
@@ -576,7 +601,7 @@ function exRhythm(ex, ui) {
   }
   const len = b, spb = 60 / ex.bpm;
   setKbMode('kb'); lkb.range(60, 84);
-  ui.prompt(`Press any key with each note. ${ex.bpm} beats per minute, ${meter} beats per bar. You get one bar of clicks first.`);
+  ui.prompt(`Press any key with each note. ${ex.bpm} beats per minute, ${meter} beats per bar. You get one bar of clicks first.` + (mic ? ' With the mic, use a key in the middle of the keyboard.' : ''));
   ui.listen(true);
   const strip = el('div', 'rstrip');
   const lane = el('div', 'rlane'); strip.append(lane);
@@ -1177,10 +1202,10 @@ function studioPlay(recording) {
   audio();
   const evs = accEvents().concat(recording ? [] : melodyEvents());
   playingS = true; lastBar = -1;
-  if (recording) { pushUndo(); rec = { notes: [], open: new Map() }; }
+  if (recording) { pushUndo(); rec = { notes: [], open: new Map() }; if (mic) toast('Recording with the mic: wear headphones so it hears only your piano, not the chords.', 6000); }
   $('splay').textContent = 'Stop'; $('srec').classList.toggle('on', !!recording); $('srec').textContent = recording ? 'Stop' : 'Record';
   Transport.start({
-    events: evs, len: lenBeats(), bpm: st.bpm, meter: st.meter, countIn: recording ? 1 : 0, clicks: recording || $('sclick').classList.contains('on'),
+    events: evs, len: lenBeats(), bpm: st.bpm, meter: st.meter, countIn: recording ? 1 : 0, clicks: recording || $('sclick').classList.contains('on'), noGuard: !!(recording && mic),
     onBeat: b => { const bar = Math.floor(b / st.meter); if (bar !== lastBar && bar >= 0 && bar < st.bars.length) { lastBar = bar; markScale(symAt(bar)); } },
     onStop: () => studioStopped(),
   });

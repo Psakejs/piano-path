@@ -11,7 +11,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;'
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 
 // ---------- settings ----------
-const S = { labels: 'abc', sound: true };
+const S = { labels: 'abc', sound: true, micSens: 'medium' };
 try { Object.assign(S, JSON.parse(localStorage.getItem('pp.settings') || '{}')); } catch (e) {}
 const saveSettings = () => { try { localStorage.setItem('pp.settings', JSON.stringify(S)); } catch (e) {} };
 
@@ -101,7 +101,7 @@ const keyById = id => KEYS.find(k => k.id === id) || KEYS[0];
 const scalePcs = key => (key.mode === 'minor' ? MIN : MAJ).map(i => (key.tonic + i) % 12);
 
 // ---------- sound ----------
-let ac = null, master = null;
+let ac = null, master = null, appSoundUntil = 0; // audio-clock time until which the app's own sound may reach the mic
 function audio() {
   if (!ac) {
     const C = window.AudioContext || window.webkitAudioContext;
@@ -123,6 +123,7 @@ function tone(p, when, vel = 0.7) {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vel, t + 0.006);
   g.gain.setTargetAtTime(vel * 0.35, t + 0.01, 0.35);
   o1.start(t); o2.start(t);
+  appSoundUntil = Math.max(appSoundUntil, t + 1.2);
   return { g, o1, o2 };
 }
 function release(vc, when) {
@@ -134,10 +135,11 @@ function release(vc, when) {
   } catch (e) {}
 }
 const liveVoices = new Set();
-function note(p, when, dur, vel) { // schedule a note that stopAll() can cut
+function note(p, when, dur, vel, guard = true) { // schedule a note that stopAll() can cut
   const vc = tone(p, when, vel); if (!vc) return;
   liveVoices.add(vc);
   const end = Math.max(when, ac.currentTime) + dur;
+  if (guard) appSoundUntil = Math.max(appSoundUntil, end + 0.35);
   vc.g.gain.setTargetAtTime(0, end, 0.08);
   vc.o1.stop(end + 0.6); vc.o2.stop(end + 0.6); vc.stopped = true;
   vc.o1.onended = () => liveVoices.delete(vc);
@@ -145,7 +147,7 @@ function note(p, when, dur, vel) { // schedule a note that stopAll() can cut
 function click(when, accent) {
   const a = audio(); if (!a) return;
   const o = a.createOscillator(), g = a.createGain();
-  o.type = 'square'; o.frequency.value = accent ? 1760 : 1180;
+  o.type = 'square'; o.frequency.value = accent ? 3136 : 2637; // above the keyboard's top note
   g.gain.setValueAtTime(0, when); g.gain.linearRampToValueAtTime(accent ? 0.3 : 0.18, when + 0.002);
   g.gain.exponentialRampToValueAtTime(0.001, when + 0.05);
   o.connect(g); g.connect(master); o.start(when); o.stop(when + 0.07);
@@ -197,7 +199,7 @@ const Transport = (() => {
         const e = evs[r.i], b = e.b + r.cycle * len;
         const when = r.t0 + b * spb;
         if (when >= horizon) break;
-        if (when > a.currentTime - 0.05) note(e.p, when, Math.max(0.08, e.d * spb * 0.95), e.v ?? 0.55);
+        if (when > a.currentTime - 0.05) note(e.p, when, Math.max(0.08, e.d * spb * 0.95), e.v ?? 0.55, !opts.noGuard);
         r.i++;
         if (opts.loop && len && evs.length && r.i >= evs.length && r.cycle > 500) break;
       }
@@ -252,7 +254,7 @@ function inOff(p) {
 // notes that count as "together" right now: held keys plus recent taps/mic notes
 function chordCandidates(win = 1800) {
   const now = performance.now(), set = new Set(held.keys());
-  for (const r of recent) if (r.src !== 'midi' && now - r.at < win) set.add(r.p);
+  for (const r of recent) if (r.src !== 'midi' && now - r.at < (r.src === 'mic' ? win * 1.7 : win)) set.add(r.p);
   return set;
 }
 
@@ -309,35 +311,56 @@ function yin(buf, sr) {
   }
   return -1;
 }
+const MIC_GATE = { high: 0.005, medium: 0.011, low: 0.024 }; // loudness needed before a sound counts as a note
+const micGate = () => Math.max(MIC_GATE[S.micSens] || MIC_GATE.medium, (mic?.noise || 0) * 2.5);
 function micTick() {
   if (!mic) return;
   const { an, buf } = mic;
   an.getFloatTimeDomainData(buf);
   let rms = 0; for (let i = 0; i < buf.length; i++) rms += buf[i] * buf[i];
   rms = Math.sqrt(rms / buf.length);
-  if (rms < 0.012) { if (mic.cur !== null) { inOff(mic.cur); mic.cur = null; } mic.cand = null; mic.floor = rms; return; }
+  mic.level = rms;
+  // the first second measures how noisy the room is
+  if (mic.calib) {
+    mic.calib.push(rms);
+    if (mic.calib.length >= 60) { const c = mic.calib.sort((a, b) => a - b); mic.noise = c[Math.floor(c.length / 2)]; mic.calib = null; micUi.set(true); }
+    return;
+  }
+  const gate = micGate();
+  const silent = () => { if (mic.cur !== null) { inOff(mic.cur); mic.cur = null; } mic.cand = null; mic.heard = null; };
+  if (rms < gate) { silent(); mic.floor = rms; return; }
+  if (ac.currentTime < appSoundUntil) { silent(); return; } // don't mistake the app's own sound for you
   const f = yin(buf, ac.sampleRate);
   if (f <= 0) return;
   const p = Math.round(69 + 12 * Math.log2(f / 440));
+  if (p < 33 || p > 100) return;
+  if (p >= 84 && Transport.running && (Transport.running.opts.clicks || Transport.running.pre)) return; // a metronome click, not you
   const onset = rms > mic.floor * 1.8;
   mic.floor = Math.min(rms, mic.floor * 1.15 + 0.001);
   if (p === mic.cand) mic.n++; else { mic.cand = p; mic.n = 1; }
-  if (mic.n === 2 && (p !== mic.cur || onset)) { if (mic.cur !== null) inOff(mic.cur); mic.cur = p; inOn(p, 'mic'); }
+  if (mic.n === 2 && (p !== mic.cur || onset)) {
+    if (mic.cur !== null) inOff(mic.cur);
+    mic.cur = p; mic.heard = p;
+    inOn(p, 'mic', performance.now() - 45); // the mic hears a little late
+  }
 }
 async function toggleMic() {
   if (mic) { mic.stream.getTracks().forEach(x => x.stop()); if (mic.cur !== null) inOff(mic.cur); mic = null; micUi.set(false); return; }
   const a = audio();
-  if (!a || !navigator.mediaDevices?.getUserMedia) { micUi.set(false, true); toast('The microphone is not available here.', 6000); return; }
+  if (!a || !navigator.mediaDevices?.getUserMedia) { micUi.set(false, true); toast('This browser cannot use the microphone. Try Chrome.', 6000); return; }
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
     const src = a.createMediaStreamSource(stream), an = a.createAnalyser();
     an.fftSize = 2048; src.connect(an);
-    mic = { stream, an, buf: new Float32Array(2048), cur: null, cand: null, n: 0, floor: 0.01 };
+    mic = { stream, an, buf: new Float32Array(2048), cur: null, cand: null, n: 0, floor: 0.01, calib: [], noise: 0, level: 0, heard: null };
     micUi.set(true);
-    toast('Listening. Play one note at a time. Chords and fast passages work best over USB.', 6000);
-  } catch (e) { micUi.set(false, true); toast('The microphone is not available here. Tapping the keys still works.', 7000); }
+    toast('Stay quiet for a second while I measure the room. Then play one note at a time.', 5000);
+  } catch (e) {
+    micUi.set(false);
+    const denied = e && (e.name === 'NotAllowedError' || e.name === 'SecurityError');
+    toast(denied ? 'The microphone was blocked. Allow it for this page (tap the lock or settings icon by the address in Chrome), then press Use mic again.' : 'The microphone could not start. Close other apps that use it, then try again.', 9000);
+  }
 }
-
 // ---------- toast ----------
 let toastTimer = 0;
 function toast(text, ms = 3500) {
@@ -467,7 +490,7 @@ function makePlayer(cv, hooks = {}) {
   let loopA = null, loopB = null, hits = new Set(), wrong = 0, done = false, inputSeen = false;
   const struck = new Set();
   const practiced = h => o.hands === 'both' || (o.hands === 'r' ? h === 0 : h === 1);
-  const same = (a, b) => o.anyOct ? pc(a) === pc(b) : a === b;
+  const same = (a, b) => (o.anyOct || mic) ? pc(a) === pc(b) : a === b;
 
   function layout() {
     const r = cv.getBoundingClientRect();
