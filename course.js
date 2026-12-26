@@ -92,6 +92,12 @@ const SONGS = [
     rh: `G4:4/1.5 A4:5/.5 G4:4/1 F4:3 | E4:2 F4:3 G4:4/2 | D4:1/1 E4:2 F4:3/2 | E4:2/1 F4:3 G4:4/2 |
          G4:4/1.5 A4:5/.5 G4:4/1 F4:3 | E4:2 F4:3 G4:4/2 | D4:1/2 G4:4/2 | E4:2/1 C4:1/3`,
     lh: `C3/4 | G2/2 C3/2 | G2/4 | C3/4 | C3/4 | G2/2 C3/2 | G2/4 | C3/4` },
+  { id: 's-lantern', name: 'Lantern on the Hill (original, slow)', bpm: 72,
+    note: 'An original melody for this app. For an ocarina sound, choose the Ocarina voice on your keyboard if it has one, or a Flute voice.',
+    rh: `A4:1/1.5 C5:3/.5 E5:5/2 | D5:4/1 C5:3/1 B4:2/2 | C5:3/1 B4:2/.5 A4:1/.5 B4:2/2 | A4:1/3 r/1 |
+         E4:1/1.5 G4:3/.5 A4:4/2 | B4:5/1 A4:4/1 G4:3/2 | A4:4/1 G4:3/.5 E4:1/.5 G4:3/2 | A4:4/3 r/1 |
+         A4:1/1 B4:2 C5:3 E5:5 | D5:4/1.5 C5:3/.5 B4:2/2 | C5:3/1 B4:2/.5 C5:3/.5 D5:4/2 | E5:5/1 D5:4 C5:3 B4:2 | A4:1/4`,
+    lh: `A2/4 | D3/4 | F2/2 E2/2 | A2/4 | E2/4 | E2/4 | A2/2 E2/2 | A2/4 | F2/4 | G2/4 | F2/2 G2/2 | E2/4 | A2/4` },
   // hand-move drills
   { id: 'x-thumb', name: 'Thumb-under walk', bpm: 60, lesson: true,
     rh: `C4:1/1 D4:2 E4:3/2 | F4:1/2 G4:2/1 A4:3 | B4:4/1 C5:5/3 | r/4 | C4:1/1 D4:2 E4:3 F4:1 | G4:2 A4:3 B4:4 C5:5 | r/4` },

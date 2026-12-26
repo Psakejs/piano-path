@@ -1025,6 +1025,8 @@ function loadSong(id) {
   $('tend').textContent = fmt(s.dur);
   $('msg').textContent = '';
   updLoop();
+  const d = songDef(id);
+  if (d?.note && view === 'songs') toast(d.note, 8000);
 }
 const fmt = s => { s = Math.max(0, s); return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
 let dragging = false;
